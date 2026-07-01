@@ -3,9 +3,9 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "etrade-invoice-bulk-parsing"
+name = "etrade-bulk-invoice-merge"
 version = "1.0.0"
-description = "Bulk Etrade invoice PDF parser and team workbook generator."
+description = "Bulk Etrade invoice PDF parser and merged invoice items workbook generator."
 requires-python = ">=3.10"
 dependencies = [
     "pdfplumber>=0.11.0",

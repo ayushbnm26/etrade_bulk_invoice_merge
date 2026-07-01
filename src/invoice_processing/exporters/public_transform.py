@@ -7,6 +7,8 @@ from typing import Any
 KNOWN_PUBLIC_TAX_TYPES = ("cgst", "sgst", "igst")
 
 PUBLIC_ITEM_COLUMNS: list[tuple[str, str]] = [
+    ("Shipping Address", "shipping_address_display"),
+    ("Receiver Address", "receiver_address_display"),
     ("Invoice Number", "invoice_number"),
     ("System Reference Number", "system_ref_no"),
     ("ASIN", "asin_code"),
@@ -42,6 +44,8 @@ def public_item_record(item: dict[str, Any], header: dict[str, Any] | None = Non
     public_item = dict(item)
     header = header or {}
 
+    public_item["shipping_address_display"] = format_public_address(header, "shipping") or "Not available"
+    public_item["receiver_address_display"] = format_public_address(header, "receiver_shipping") or "Not available"
     public_item["invoice_number"] = public_item.get("invoice_number") or header.get("invoice_number") or ""
     public_item["system_ref_no"] = public_item.get("system_ref_no") or header.get("system_ref_no") or ""
 
@@ -63,3 +67,23 @@ def public_item_record(item: dict[str, Any], header: dict[str, Any] | None = Non
     public_item["other_tax_amount"] = item.get("tax_amount_raw") if other_tax_tokens and not has_known_tax_amount else None
 
     return {field_name: public_item.get(field_name, "") for _, field_name in PUBLIC_ITEM_COLUMNS}
+
+
+def format_public_address(header: dict[str, Any], prefix: str) -> str:
+    lines = [
+        header.get(f"{prefix}_name", ""),
+        header.get(f"{prefix}_address", ""),
+    ]
+
+    state_code = header.get(f"{prefix}_state_code", "")
+    gstin = header.get(f"{prefix}_gstin", "")
+    pan = header.get(f"{prefix}_pan", "")
+
+    if state_code:
+        lines.append(f"State Code: {state_code}")
+    if gstin:
+        lines.append(f"GSTIN: {gstin}")
+    if pan:
+        lines.append(f"PAN: {pan}")
+
+    return "\n".join(str(line) for line in lines if line)

@@ -11,7 +11,7 @@ from invoice_processing.upload_validation import build_uploaded_file
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Parse Etrade invoice PDFs into one bulk team workbook.")
+    parser = argparse.ArgumentParser(description="Parse Etrade invoice PDFs into one merged invoice items workbook.")
     parser.add_argument("--input-dir", type=Path, default=DEFAULT_INPUT_DIR, help="Folder containing uploaded files.")
     parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT_DIR, help="Folder for generated artifacts.")
     parser.add_argument("--log-dir", type=Path, default=DEFAULT_LOG_DIR, help="Folder for runtime logs.")
@@ -48,7 +48,7 @@ def main(argv: list[str] | None = None) -> int:
         logger.exception("Bulk processing failed: %s", exc)
         return 99
 
-    print(f"Team workbook created: {result.public_workbook_path}")
+    print(f"Merged invoice workbook created: {result.public_workbook_path}")
     print(f"Internal workbook created: {result.internal_workbook_path}")
     print(f"Files processed: {result.total_files}")
     print(f"Successful invoices: {result.successful_invoices}")

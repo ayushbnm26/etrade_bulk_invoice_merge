@@ -24,7 +24,7 @@ from invoice_processing.logging_config import capture_invoice_logs, flush_invoic
 from invoice_processing.upload_validation import build_uploaded_file  # noqa: E402
 
 
-PAGE_TITLE = "Etrade Bulk Invoice Workbook Generator"
+PAGE_TITLE = "Etrade Bulk Invoice Merge Generator"
 AUTH_SESSION_KEY = "etrade_bulk_authenticated"
 RESULT_SESSION_KEY = "etrade_bulk_result"
 UPLOAD_KEY_SESSION_KEY = "etrade_bulk_upload_key"
@@ -77,7 +77,7 @@ def main() -> None:
         st.warning("Large batches can take longer to parse and email. Process in smaller batches if the app becomes slow.")
 
     process_clicked = st.button(
-        "Generate Bulk Workbook",
+        "Generate Merged Workbook",
         disabled=not upload_payloads or limit_error is not None,
         type="primary",
     )
@@ -156,9 +156,9 @@ def _process_uploads(upload_payloads: list[tuple[str, bytes]]) -> dict[str, Any]
                         config_error=smtp_error,
                     )
                     if email_result.status == "sent":
-                        status.update(label="Bulk workbook ready.", state="complete")
+                        status.update(label="Merged invoice workbook ready.", state="complete")
                     else:
-                        status.update(label="Bulk workbook ready; admin email was not sent.", state="complete")
+                        status.update(label="Merged invoice workbook ready; admin email was not sent.", state="complete")
                 except Exception as exc:
                     LOGGER.exception("Bulk dashboard processing failed")
                     status.update(label="Processing failed.", state="error")
@@ -185,7 +185,7 @@ def _render_result(result: dict[str, Any]) -> None:
         st.error(result.get("message") or "Processing failed.")
         return
 
-    st.success("Team workbook generated successfully.")
+    st.success("Merged invoice workbook generated successfully.")
 
     columns = st.columns(5)
     columns[0].metric("Total files uploaded", result["total_files"])
@@ -204,7 +204,7 @@ def _render_result(result: dict[str, Any]) -> None:
         "reconciliation, reporting, payment, audit, or any official business process."
     )
     st.download_button(
-        "Download Team Workbook",
+        "Download Merged Invoice Workbook",
         data=result["workbook_bytes"],
         file_name=result["download_name"],
         mime=WORKBOOK_MIME,

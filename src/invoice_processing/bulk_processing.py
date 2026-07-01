@@ -106,13 +106,13 @@ class BulkInvoiceProcessor:
         )
 
         outcomes = self._strip_uploaded_bytes(outcomes)
-        public_path = artifact_dir / "etrade_team_invoice_workbook.xlsx"
+        public_path = artifact_dir / "etrade_merged_invoice_items.xlsx"
         internal_path = artifact_dir / "etrade_internal_invoice_workbook.xlsx"
 
         try:
             self.public_exporter.export(outcomes, public_path)
         except Exception as exc:
-            LOGGER.exception("Team workbook export failed; generating export-failure workbook")
+            LOGGER.exception("Merged invoice workbook export failed; generating export-failure workbook")
             export_error = classify_exception(ExportError(str(exc)))
             outcomes = [
                 replace(outcome, status="FAILED", parsed_invoice=None, error=export_error)
@@ -122,7 +122,7 @@ class BulkInvoiceProcessor:
 
         public_bytes = public_path.read_bytes()
         attachment_statuses = [
-            AttachmentStatus("Public/team workbook", public_path.name, "generated"),
+            AttachmentStatus("Public merged invoice workbook", public_path.name, "generated"),
             AttachmentStatus("Detailed/internal workbook", internal_path.name, "generated"),
             *base_attachment_statuses,
         ]

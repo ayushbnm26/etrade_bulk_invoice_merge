@@ -1,19 +1,19 @@
-# Etrade Bulk Invoice Processing
+# Etrade Bulk Invoice Merge
 
-Streamlit utility for processing multiple supported Etrade invoice PDFs into one team-facing Excel workbook.
+Streamlit utility for merging multiple supported Etrade invoice PDFs into one public invoice-items Excel workbook.
 
 This repository is the bulk invoice processing app. The Streamlit UI, CLI, tests, and documentation are all organized around multi-file invoice batches.
 
 ## Purpose
 
-Finance users can upload multiple supported Etrade invoice PDFs in a single run and download one public/team workbook.
+Finance users can upload multiple supported Etrade invoice PDFs in a single run and download one merged public workbook.
 
-The team workbook contains:
+The public workbook contains:
 
-- A concise `Processing Summary` sheet.
-- One sheet per uploaded invoice/PDF.
-- A clean `Invoice Items` table for every successfully parsed invoice.
-- A safe failure sheet for every file that cannot be parsed or validated.
+- One sheet named `Invoice Items`.
+- One vertically appended item table for all successfully parsed invoices.
+- Shipping Address and Receiver Address as the first two columns.
+- Vertically merged address cells for invoice blocks with multiple item rows.
 
 The app also creates a detailed/internal workbook, runtime log, attachment manifest, and original upload attachment for admin email only.
 
@@ -49,8 +49,8 @@ OCR is not included.
 - Each uploaded file is validated and processed independently.
 - One failed file does not stop the rest of the batch.
 - Duplicate filenames are handled.
-- Duplicate uploaded filenames and derived sheet names are made unique.
-- Excel sheet names are sanitized and kept within Excel's 31-character limit.
+- Duplicate uploaded filenames and derived internal sheet-name references are made unique.
+- Internal sheet-name references are sanitized and kept within Excel's 31-character limit.
 - Temporary directories are used for each run.
 - The app does not assume durable Streamlit filesystem storage.
 
@@ -66,64 +66,59 @@ Streamlit's current docs state that uploaded files are limited to 200 MB by defa
 - https://docs.streamlit.io/develop/api-reference/widgets/st.file_uploader
 - https://docs.streamlit.io/knowledge-base/deploy/increase-file-uploader-limit-streamlit-cloud
 
-## Team Workbook Behavior
+## Public Workbook Behavior
 
-The Streamlit UI exposes only the public/team workbook.
+The Streamlit UI exposes only the public merged workbook, generated as `etrade_merged_invoice_items.xlsx`.
 
-For each successful invoice sheet:
+The public workbook has exactly one sheet named `Invoice Items`:
 
 - Row 1 is a merged title: `Invoice Items`
 - Row 3 is the table header.
 - Row 4 onward contains item rows.
-- After the item table, the sheet shows the parsed shipping address and receiver shipping address for that invoice.
+- All successful invoice item rows are appended vertically.
+- Each invoice's rows remain contiguous.
+- Shipping Address and Receiver Address are the first two columns for every invoice block.
+- Address cells are vertically merged for invoice blocks with more than one item row.
 - Freeze panes are set at `A4`.
 - Gridlines are hidden.
 - Styling is muted and minimal.
 
-Successful invoice sheets expose exactly these columns:
+The public sheet exposes exactly these columns:
 
-1. Invoice Number
-2. System Reference Number
-3. ASIN
-4. Quantity
-5. Price / Unit
-6. Net Amount
-7. CGST Rate
-8. CGST Amount
-9. SGST Rate
-10. SGST Amount
-11. IGST Rate
-12. IGST Amount
-13. Other Tax Type
-14. Other Tax Rate
-15. Other Tax Amount
-16. Total Amount
+1. Shipping Address
+2. Receiver Address
+3. Invoice Number
+4. System Reference Number
+5. ASIN
+6. Quantity
+7. Price / Unit
+8. Net Amount
+9. CGST Rate
+10. CGST Amount
+11. SGST Rate
+12. SGST Amount
+13. IGST Rate
+14. IGST Amount
+15. Other Tax Type
+16. Other Tax Rate
+17. Other Tax Amount
+18. Total Amount
 
-No parser internals, validation internals, tracebacks, local paths, SMTP details, or debug fields are exposed in successful team-facing invoice sheets.
+No parser internals, validation internals, tracebacks, local paths, SMTP details, or debug fields are exposed in the public workbook.
 
 ## Failure Handling
 
-Every failed invoice/file still gets a sheet.
+Failed invoice files do not stop the public workbook from being generated. Successfully parsed invoice items still appear in `Invoice Items`.
 
-Failure sheets include:
-
-- `Invoice Processing Failed`
-- Source filename
-- Status `FAILED`
-- Safe error type
-- Safe error message
-- Likely reason when determinable
-- Human action note
-
-Failure sheets do not include tracebacks, secrets, server internals, SMTP credentials, or local filesystem paths.
+Failed invoice details are intentionally kept out of the public workbook and preserved in the internal/admin workbook and admin email artifacts. If all files fail, the public workbook still contains the expected title and header structure plus a safe note that no successfully parsed invoice items were available.
 
 ## Admin Email Behavior
 
-Admin notification is best-effort and never blocks workbook generation or team download.
+Admin notification is best-effort and never blocks workbook generation or public download.
 
 When SMTP secrets are configured, the admin email attaches available artifacts:
 
-- Public/team workbook.
+- Public merged invoice workbook.
 - Detailed/internal workbook.
 - Runtime log.
 - Original upload attachment. Multiple uploads are zipped as `original_uploads.zip`.
@@ -133,7 +128,7 @@ If SMTP secrets are missing or incomplete, processing still succeeds and the UI 
 
 If SMTP delivery fails, processing still succeeds and the UI shows an email-failed warning. SMTP errors are sanitized.
 
-The internal workbook is not exposed in the team UI.
+The internal workbook is not exposed in the public UI.
 
 ## Internal Workbook
 
@@ -189,7 +184,7 @@ The `input_pdfs/`, `logs/`, and `output/` folders are kept in the repo with `.gi
 Use this shape in local `.streamlit/secrets.toml` or Streamlit Community Cloud secrets:
 
 ```toml
-APP_PASSWORD = "replace-with-team-app-password"
+APP_PASSWORD = "replace-with-app-password"
 
 [BULK]
 MAX_FILES_PER_RUN = 30
@@ -215,7 +210,7 @@ Use an SMTP app password when required by the email provider. Do not commit real
 4. Set the main file path to `app.py`.
 5. Add secrets using the shape above.
 6. Deploy.
-7. Test with a known supported Etrade invoice PDF before sharing with the team.
+7. Test with a known supported Etrade invoice PDF before sharing the app.
 
 The included `.streamlit/config.toml` sets:
 

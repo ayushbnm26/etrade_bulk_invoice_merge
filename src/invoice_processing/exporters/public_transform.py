@@ -9,7 +9,9 @@ KNOWN_PUBLIC_TAX_TYPES = ("cgst", "sgst", "igst")
 PUBLIC_ITEM_COLUMNS: list[tuple[str, str]] = [
     ("Shipping Address", "shipping_address_display"),
     ("Receiver Address", "receiver_address_display"),
+    ("Invoice Type", "invoice_type"),
     ("Invoice Number", "invoice_number"),
+    ("Invoice Date", "invoice_date"),
     ("System Reference Number", "system_ref_no"),
     ("ASIN", "asin_code"),
     ("Quantity", "qty"),
@@ -46,7 +48,15 @@ def public_item_record(item: dict[str, Any], header: dict[str, Any] | None = Non
 
     public_item["shipping_address_display"] = format_public_address(header, "shipping") or "Not available"
     public_item["receiver_address_display"] = format_public_address(header, "receiver_shipping") or "Not available"
+    public_item["invoice_type"] = (
+        public_item.get("invoice_type")
+        or header.get("invoice_type")
+        or public_item.get("document_type")
+        or header.get("document_type")
+        or ""
+    )
     public_item["invoice_number"] = public_item.get("invoice_number") or header.get("invoice_number") or ""
+    public_item["invoice_date"] = public_item.get("invoice_date") or header.get("invoice_date") or ""
     public_item["system_ref_no"] = public_item.get("system_ref_no") or header.get("system_ref_no") or ""
 
     tax_type_raw = str(item.get("tax_type_raw") or "").upper()

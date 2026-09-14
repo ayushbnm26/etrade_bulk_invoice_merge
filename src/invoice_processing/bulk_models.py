@@ -55,6 +55,19 @@ class PerFileOutcome:
         return str(self.parsed_invoice.header.get("invoice_number") or "")
 
     @property
+    def invoice_type(self) -> str:
+        if not self.parsed_invoice:
+            return ""
+        header = self.parsed_invoice.header
+        return str(header.get("invoice_type") or header.get("document_type") or "")
+
+    @property
+    def invoice_date(self) -> str:
+        if not self.parsed_invoice:
+            return ""
+        return str(self.parsed_invoice.header.get("invoice_date") or "")
+
+    @property
     def system_ref_no(self) -> str:
         if not self.parsed_invoice:
             return ""

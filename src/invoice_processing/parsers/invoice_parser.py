@@ -27,6 +27,9 @@ from invoice_processing.validators import calculate_item_totals, validate_invoic
 
 DATE_PATTERN = r"\d{1,2}-[A-Za-z]{3}-\d{4}"
 AMOUNT_PATTERN = r"\d[\d,]*(?:\.\d{1,2})?"
+INVOICE_TYPE_PATTERN = r"\b(GST Invoice|Tax Invoice|Credit Note|Debit Note)\b"
+INVOICE_DATE_PATTERN = rf"(?<!Original )(?<!Vendor )Invoice Date\s*:\s*({DATE_PATTERN})"
+INVOICE_TYPE_TITLE_LINES = 20
 
 
 @dataclass
@@ -69,17 +72,19 @@ class InvoiceParser:
     def _parse_header(self, document: PdfDocumentData) -> dict[str, Any]:
         text = document.all_text
         first_page = document.pages[0]
-        document_type = regex_value(r"\b(GST Invoice|Tax Invoice|Credit Note|Debit Note)\b", text) or "Invoice"
+        first_page_text = first_page.text or text
+        invoice_type = self._parse_invoice_type(first_page_text)
         shipment_id = regex_value(r"Shipment ID\s*:\s*([A-Za-z0-9,\s-]+?)(?:\s+Payment Term|\n|$)", text)
 
         header: dict[str, Any] = {
             "source_file": document.path.name,
-            "document_type": document_type,
+            "document_type": invoice_type,
+            "invoice_type": invoice_type,
             "page_count": document.page_count,
             "invoice_reference_number": regex_value(r"Invoice Reference Number\s*:\s*([A-Za-z0-9]+)", text),
             "invoice_number": regex_value(r"Invoice Number\s*:\s*([A-Za-z0-9\-/]+)", text),
             "system_ref_no": regex_value(r"System Ref No\s*:\s*([A-Za-z0-9\-/]+)", text, flags=re.I),
-            "invoice_date": regex_value(rf"Invoice Date\s*:\s*({DATE_PATTERN})", text),
+            "invoice_date": self._parse_invoice_date(first_page_text),
             "credit_note_date": regex_value(rf"Credit Note Date\s*:\s*({DATE_PATTERN})", text),
             "due_date": regex_value(rf"Due Date\s*:\s*({DATE_PATTERN})", text),
             "original_invoice_no": regex_value(r"Original Invoice No\s*:\s*([A-Za-z0-9\-/]+)", text),
@@ -95,6 +100,13 @@ class InvoiceParser:
         }
         header.update(extract_addresses(first_page.words))
         return header
+
+    def _parse_invoice_type(self, text: str) -> str:
+        title_region = "\n".join((text or "").splitlines()[:INVOICE_TYPE_TITLE_LINES])
+        return regex_value(INVOICE_TYPE_PATTERN, title_region)
+
+    def _parse_invoice_date(self, text: str) -> str:
+        return regex_value(INVOICE_DATE_PATTERN, text or "")
 
     def _extract_raw_items_and_summary(
         self,
@@ -174,6 +186,7 @@ class InvoiceParser:
         return {
             "source_file": header.get("source_file", ""),
             "document_type": header.get("document_type", ""),
+            "invoice_type": header.get("invoice_type") or header.get("document_type", ""),
             "invoice_number": header.get("invoice_number", ""),
             "system_ref_no": header.get("system_ref_no", ""),
             "invoice_date": header.get("invoice_date", ""),

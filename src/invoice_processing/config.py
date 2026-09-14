@@ -44,6 +44,7 @@ CANONICAL_TABLE_COLUMNS = [
 HEADER_COLUMNS = [
     "source_file",
     "document_type",
+    "invoice_type",
     "page_count",
     "invoice_reference_number",
     "invoice_number",
@@ -87,6 +88,7 @@ HEADER_COLUMNS = [
 LINE_ITEM_COLUMNS = [
     "source_file",
     "document_type",
+    "invoice_type",
     "invoice_number",
     "system_ref_no",
     "invoice_date",

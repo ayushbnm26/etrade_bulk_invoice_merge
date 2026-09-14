@@ -87,22 +87,24 @@ The public sheet exposes exactly these columns:
 
 1. Shipping Address
 2. Receiver Address
-3. Invoice Number
-4. System Reference Number
-5. ASIN
-6. Quantity
-7. Price / Unit
-8. Net Amount
-9. CGST Rate
-10. CGST Amount
-11. SGST Rate
-12. SGST Amount
-13. IGST Rate
-14. IGST Amount
-15. Other Tax Type
-16. Other Tax Rate
-17. Other Tax Amount
-18. Total Amount
+3. Invoice Type
+4. Invoice Number
+5. Invoice Date
+6. System Reference Number
+7. ASIN
+8. Quantity
+9. Price / Unit
+10. Net Amount
+11. CGST Rate
+12. CGST Amount
+13. SGST Rate
+14. SGST Amount
+15. IGST Rate
+16. IGST Amount
+17. Other Tax Type
+18. Other Tax Rate
+19. Other Tax Amount
+20. Total Amount
 
 No parser internals, validation internals, tracebacks, local paths, SMTP details, or debug fields are exposed in the public workbook.
 

@@ -10,6 +10,13 @@ from invoice_processing.logging_config import setup_logging
 from invoice_processing.upload_validation import build_uploaded_file
 
 
+def list_input_pdfs(input_dir: Path) -> tuple[list[Path], list[Path]]:
+    files = sorted(path for path in input_dir.iterdir() if path.is_file())
+    pdfs = [path for path in files if path.suffix.lower() == ".pdf"]
+    skipped = [path for path in files if path not in pdfs]
+    return pdfs, skipped
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Parse Etrade invoice PDFs into one merged invoice items workbook.")
     parser.add_argument("--input-dir", type=Path, default=DEFAULT_INPUT_DIR, help="Folder containing uploaded files.")
@@ -32,9 +39,11 @@ def main(argv: list[str] | None = None) -> int:
         logger.error("Input folder does not exist or is not a folder: %s", input_dir)
         return 2
 
-    files = sorted(path for path in input_dir.iterdir() if path.is_file())
+    files, skipped = list_input_pdfs(input_dir)
+    for skipped_path in skipped:
+        logger.info("Skipping non-PDF input file: %s", skipped_path.name)
     if not files:
-        logger.error("No input files found in: %s", input_dir)
+        logger.error("No PDF files found in: %s", input_dir)
         return 2
 
     uploads = [

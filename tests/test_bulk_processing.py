@@ -18,6 +18,7 @@ if str(SRC_DIR) not in sys.path:
 
 from invoice_processing.bulk_emailer import send_bulk_admin_email  # noqa: E402
 from invoice_processing.bulk_processing import BulkInvoiceProcessor  # noqa: E402
+from invoice_processing.cli import list_input_pdfs, main as cli_main  # noqa: E402
 from invoice_processing.emailer import SMTPConfig, sanitize_email_exception  # noqa: E402
 from invoice_processing.exceptions import EmailDeliveryError, NoInvoiceRowsError  # noqa: E402
 from invoice_processing.exporters.bulk_public_excel import NO_ITEMS_NOTE, PUBLIC_SHEET_NAME  # noqa: E402
@@ -40,11 +41,21 @@ class SequenceParser:
         return response
 
 
+def header_document(text: str, path: str = "test.pdf") -> PdfDocumentData:
+    return PdfDocumentData(
+        path=Path(path),
+        page_count=1,
+        pages=[PdfPageData(page_number=1, text=text, words=[], tables=[])],
+    )
+
+
 def make_invoice(
     invoice_number: str = "INV-1001",
     system_ref_no: str = "SYS-1001",
     asin: str = "B000TEST",
     item_count: int = 1,
+    invoice_type: str = "GST Invoice",
+    invoice_date: str = "01-Jul-2026",
     shipping_name: str = "Seller Warehouse",
     shipping_address: str = "Mumbai, Maharashtra",
     shipping_state_code: str = "27",
@@ -61,10 +72,11 @@ def make_invoice(
         line_items.append(
             {
                 "source_file": "source.pdf",
-                "document_type": "GST Invoice",
+                "document_type": invoice_type,
+                "invoice_type": invoice_type,
                 "invoice_number": invoice_number,
                 "system_ref_no": system_ref_no,
-                "invoice_date": "01-Jul-2026",
+                "invoice_date": invoice_date,
                 "page_no": 1,
                 "si_no": index,
                 "item_description": "Test item",
@@ -94,10 +106,12 @@ def make_invoice(
     return ParsedInvoice(
         header={
             "source_file": "source.pdf",
-            "document_type": "GST Invoice",
+            "document_type": invoice_type,
+            "invoice_type": invoice_type,
             "page_count": 1,
             "invoice_number": invoice_number,
             "system_ref_no": system_ref_no,
+            "invoice_date": invoice_date,
             "shipping_name": shipping_name,
             "shipping_address": shipping_address,
             "shipping_state_code": shipping_state_code,
@@ -164,18 +178,144 @@ class BulkProcessingTests(unittest.TestCase):
             ("System Ref No : 42000104035 Credit Note Date : 02-Jun-2026", "42000104035"),
             ("System Ref No : 42000103534 Credit Note Date : 02-Jun-2026", "42000103534"),
             ("System Ref No : 30001158056 Invoice Date : 21-May-2026", "30001158056"),
+            ("System Ref No : 30001324946 Invoice Date : 25-Aug-2026", "30001324946"),
         ]
 
         parser = InvoiceParser()
         for text, expected in cases:
             with self.subTest(text=text):
-                document = PdfDocumentData(
-                    path=Path("test.pdf"),
-                    page_count=1,
-                    pages=[PdfPageData(page_number=1, text=text, words=[], tables=[])],
-                )
+                self.assertEqual(parser._parse_header(header_document(text))["system_ref_no"], expected)
 
-                self.assertEqual(parser._parse_header(document)["system_ref_no"], expected)
+    def test_invoice_number_is_extracted(self) -> None:
+        parser = InvoiceParser()
+        header = parser._parse_header(
+            header_document("Invoice Number : KAIN2026-280861\nSystem Ref No : 30001324946")
+        )
+
+        self.assertEqual(header["invoice_number"], "KAIN2026-280861")
+
+    def test_invoice_type_is_extracted_from_title_area(self) -> None:
+        parser = InvoiceParser()
+        header = parser._parse_header(
+            header_document(
+                "GST Invoice\n"
+                "Invoice Number : KAIN2026-280861\n"
+                "System Ref No : 30001324946 Invoice Date : 25-Aug-2026"
+            )
+        )
+
+        self.assertEqual(header["invoice_type"], "GST Invoice")
+        self.assertEqual(header["document_type"], "GST Invoice")
+
+    def test_missing_invoice_type_stays_empty(self) -> None:
+        parser = InvoiceParser()
+        header = parser._parse_header(
+            header_document("Invoice Number : KAIN2026-280861\nSystem Ref No : 30001324946")
+        )
+
+        self.assertEqual(header["invoice_type"], "")
+        self.assertEqual(header["document_type"], "")
+
+    def test_invoice_date_is_extracted_with_whitespace_variants(self) -> None:
+        cases = [
+            "Invoice Date : 25-Aug-2026",
+            "Invoice Date: 25-Aug-2026",
+            "Invoice Date     :     25-Aug-2026",
+            "System Ref No : 30001324946 Invoice Date : 25-Aug-2026",
+        ]
+
+        parser = InvoiceParser()
+        for text in cases:
+            with self.subTest(text=text):
+                self.assertEqual(parser._parse_header(header_document(text))["invoice_date"], "25-Aug-2026")
+
+    def test_missing_invoice_date_stays_empty(self) -> None:
+        parser = InvoiceParser()
+        header = parser._parse_header(header_document("Invoice Number : KAIN2026-280861"))
+
+        self.assertEqual(header["invoice_date"], "")
+
+    def test_vendor_invoice_date_is_not_used_as_invoice_date(self) -> None:
+        parser = InvoiceParser()
+
+        vendor_only = parser._parse_header(
+            header_document(
+                "Invoice Number : KAIN2026-280861\n"
+                "Vendor Invoice Date : 28-Jun-2026\n"
+                "Due Date : 25-Aug-2026"
+            )
+        )
+        vendor_then_invoice = parser._parse_header(
+            header_document(
+                "Vendor Invoice Date : 28-Jun-2026\n"
+                "Original Invoice Date : 01-Jan-2026\n"
+                "Invoice Date : 25-Aug-2026"
+            )
+        )
+        original_only = parser._parse_header(
+            header_document("Original Invoice Date : 01-Jan-2026\nDue Date : 25-Aug-2026")
+        )
+
+        self.assertEqual(vendor_only["invoice_date"], "")
+        self.assertEqual(vendor_then_invoice["invoice_date"], "25-Aug-2026")
+        self.assertEqual(original_only["invoice_date"], "")
+
+    def test_invoice_date_is_selected_when_due_and_vendor_dates_are_also_present(self) -> None:
+        header = InvoiceParser()._parse_header(
+            header_document(
+                "GST Invoice\n"
+                "Invoice Number : KAIN2026-280861\n"
+                "System Ref No : 30001324946\n"
+                "Vendor Invoice Date : 28-Jun-2026\n"
+                "Due Date : 01-Sep-2026\n"
+                "Invoice Date : 25-Aug-2026"
+            )
+        )
+
+        self.assertEqual(header["invoice_type"], "GST Invoice")
+        self.assertEqual(header["invoice_number"], "KAIN2026-280861")
+        self.assertEqual(header["invoice_date"], "25-Aug-2026")
+        self.assertEqual(header["due_date"], "01-Sep-2026")
+        self.assertEqual(header["system_ref_no"], "30001324946")
+
+    def test_missing_or_empty_invoice_fields_stay_empty(self) -> None:
+        parser = InvoiceParser()
+        cases = {
+            "type_missing": "Invoice Number : KAIN2026-280861\nInvoice Date : 25-Aug-2026",
+            "date_missing": "GST Invoice\nInvoice Number : KAIN2026-280861",
+            "both_missing": "Invoice Number : KAIN2026-280861\nSystem Ref No : 30001324946",
+            "empty_date_label": "Invoice Date :\nDue Date : 01-Sep-2026\nVendor Invoice Date : 28-Jun-2026",
+            "vendor_date_only": "Vendor Invoice Date : 28-Jun-2026",
+            "due_date_only": "Due Date : 01-Sep-2026",
+        }
+
+        for name, text in cases.items():
+            with self.subTest(name=name):
+                header = parser._parse_header(header_document(text))
+                if name == "type_missing":
+                    self.assertEqual(header["invoice_type"], "")
+                    self.assertEqual(header["invoice_date"], "25-Aug-2026")
+                elif name == "date_missing":
+                    self.assertEqual(header["invoice_type"], "GST Invoice")
+                    self.assertEqual(header["invoice_date"], "")
+                else:
+                    self.assertEqual(header["invoice_type"], "")
+                    self.assertEqual(header["invoice_date"], "")
+
+    def test_empty_invoice_type_and_date_still_export_item_rows(self) -> None:
+        result = self.process(
+            [make_upload(1, "invoice.pdf")],
+            SequenceParser([make_invoice("INV-1", "SYS-1", invoice_type="", invoice_date="")]),
+        )
+
+        worksheet = workbook_from_bytes(result.public_workbook_bytes)[PUBLIC_SHEET_NAME]
+
+        self.assertEqual(result.successful_invoices, 1)
+        self.assertFalse(worksheet["C4"].value)
+        self.assertEqual(worksheet["D4"].value, "INV-1")
+        self.assertFalse(worksheet["E4"].value)
+        self.assertEqual(worksheet["F4"].value, "SYS-1")
+        self.assertEqual(worksheet["G4"].value, "B000TEST")
 
     def test_two_successful_uploads_append_to_one_invoice_items_sheet(self) -> None:
         result = self.process(
@@ -187,10 +327,10 @@ class BulkProcessingTests(unittest.TestCase):
         worksheet = workbook[PUBLIC_SHEET_NAME]
 
         self.assertEqual(workbook.sheetnames, [PUBLIC_SHEET_NAME])
-        self.assertEqual(worksheet["C4"].value, "INV-1")
-        self.assertEqual(worksheet["D4"].value, "SYS-1")
-        self.assertEqual(worksheet["C5"].value, "INV-2")
-        self.assertEqual(worksheet["D5"].value, "SYS-2")
+        self.assertEqual(worksheet["D4"].value, "INV-1")
+        self.assertEqual(worksheet["F4"].value, "SYS-1")
+        self.assertEqual(worksheet["D5"].value, "INV-2")
+        self.assertEqual(worksheet["F5"].value, "SYS-2")
         self.assertEqual(result.successful_invoices, 2)
         self.assertEqual(result.total_item_rows, 2)
 
@@ -202,12 +342,22 @@ class BulkProcessingTests(unittest.TestCase):
 
         workbook = workbook_from_bytes(result.public_workbook_bytes)
         worksheet = workbook[PUBLIC_SHEET_NAME]
-        headers = [worksheet.cell(row=3, column=column).value for column in range(1, 19)]
+        headers = [worksheet.cell(row=3, column=column).value for column in range(1, len(PUBLIC_COLUMN_LABELS) + 1)]
 
         self.assertEqual(workbook.sheetnames, [PUBLIC_SHEET_NAME])
         self.assertEqual(worksheet["A1"].value, PUBLIC_SHEET_NAME)
         self.assertEqual(headers, PUBLIC_COLUMN_LABELS)
-        self.assertEqual(headers[:2], ["Shipping Address", "Receiver Address"])
+        self.assertEqual(
+            headers[:6],
+            [
+                "Shipping Address",
+                "Receiver Address",
+                "Invoice Type",
+                "Invoice Number",
+                "Invoice Date",
+                "System Reference Number",
+            ],
+        )
         self.assertIn("Seller Warehouse", worksheet["A4"].value)
         self.assertIn("Mumbai, Maharashtra", worksheet["A4"].value)
         self.assertIn("State Code: 27", worksheet["A4"].value)
@@ -216,18 +366,20 @@ class BulkProcessingTests(unittest.TestCase):
         self.assertIn("Customer Receiving", worksheet["B4"].value)
         self.assertIn("Bengaluru, Karnataka", worksheet["B4"].value)
         self.assertIn("State Code: 29", worksheet["B4"].value)
-        self.assertEqual(worksheet["C4"].value, "INV-777")
-        self.assertEqual(worksheet["D4"].value, "SYS-777")
-        self.assertEqual(worksheet["E4"].value, "B000TEST")
-        self.assertEqual(worksheet["F4"].value, 3)
-        self.assertEqual(worksheet["I4"].value, 9.0)
-        self.assertEqual(worksheet["J4"].value, 22.5)
-        self.assertEqual(worksheet["R4"].value, 295.0)
-        self.assertEqual(worksheet["F4"].number_format, "#,##0")
-        self.assertEqual(worksheet["I4"].number_format, "0.00")
-        self.assertEqual(worksheet["R4"].number_format, "#,##0.00")
+        self.assertEqual(worksheet["C4"].value, "GST Invoice")
+        self.assertEqual(worksheet["D4"].value, "INV-777")
+        self.assertEqual(worksheet["E4"].value, "01-Jul-2026")
+        self.assertEqual(worksheet["F4"].value, "SYS-777")
+        self.assertEqual(worksheet["G4"].value, "B000TEST")
+        self.assertEqual(worksheet["H4"].value, 3)
+        self.assertEqual(worksheet["K4"].value, 9.0)
+        self.assertEqual(worksheet["L4"].value, 22.5)
+        self.assertEqual(worksheet["T4"].value, 295.0)
+        self.assertEqual(worksheet["H4"].number_format, "#,##0")
+        self.assertEqual(worksheet["K4"].number_format, "0.00")
+        self.assertEqual(worksheet["T4"].number_format, "#,##0.00")
         self.assertEqual(worksheet.freeze_panes, "A4")
-        self.assertEqual(worksheet.auto_filter.ref, "A3:R4")
+        self.assertEqual(worksheet.auto_filter.ref, "A3:T4")
         self.assertFalse(worksheet.sheet_view.showGridLines)
 
     def test_invoice_blocks_have_specific_addresses_and_multi_row_address_merges(self) -> None:
@@ -240,6 +392,8 @@ class BulkProcessingTests(unittest.TestCase):
                         "SYS-1",
                         asin="ASIN-FIRST",
                         item_count=2,
+                        invoice_type="GST Invoice",
+                        invoice_date="25-Aug-2026",
                         shipping_name="First Seller",
                         shipping_address="First shipping address",
                         receiver_shipping_name="First Receiver",
@@ -263,19 +417,51 @@ class BulkProcessingTests(unittest.TestCase):
 
         self.assertIn("A4:A5", merged_ranges)
         self.assertIn("B4:B5", merged_ranges)
+        self.assertNotIn("C4:C5", merged_ranges)
         self.assertIn("First Seller", worksheet["A4"].value)
         self.assertIn("First receiver address", worksheet["B4"].value)
-        self.assertEqual(worksheet["C4"].value, "INV-1")
-        self.assertEqual(worksheet["C5"].value, "INV-1")
-        self.assertEqual(worksheet["D4"].value, "SYS-1")
-        self.assertEqual(worksheet["D5"].value, "SYS-1")
-        self.assertEqual(worksheet["E4"].value, "ASIN-FIRST-1")
-        self.assertEqual(worksheet["E5"].value, "ASIN-FIRST-2")
+        self.assertEqual(worksheet["C4"].value, "GST Invoice")
+        self.assertEqual(worksheet["C5"].value, "GST Invoice")
+        self.assertEqual(worksheet["D4"].value, "INV-1")
+        self.assertEqual(worksheet["D5"].value, "INV-1")
+        self.assertEqual(worksheet["E4"].value, "25-Aug-2026")
+        self.assertEqual(worksheet["E5"].value, "25-Aug-2026")
+        self.assertEqual(worksheet["F4"].value, "SYS-1")
+        self.assertEqual(worksheet["F5"].value, "SYS-1")
+        self.assertEqual(worksheet["G4"].value, "ASIN-FIRST-1")
+        self.assertEqual(worksheet["G5"].value, "ASIN-FIRST-2")
         self.assertIn("Second Seller", worksheet["A6"].value)
         self.assertIn("Second receiver address", worksheet["B6"].value)
-        self.assertEqual(worksheet["C6"].value, "INV-2")
-        self.assertEqual(worksheet["D6"].value, "SYS-2")
-        self.assertEqual(worksheet["E6"].value, "ASIN-SECOND")
+        self.assertEqual(worksheet["C6"].value, "GST Invoice")
+        self.assertEqual(worksheet["D6"].value, "INV-2")
+        self.assertEqual(worksheet["E6"].value, "01-Jul-2026")
+        self.assertEqual(worksheet["F6"].value, "SYS-2")
+        self.assertEqual(worksheet["G6"].value, "ASIN-SECOND")
+
+    def test_multi_item_invoice_repeats_invoice_metadata_on_every_row(self) -> None:
+        result = self.process(
+            [make_upload(1, "30001324946.pdf")],
+            SequenceParser(
+                [
+                    make_invoice(
+                        "KAIN2026-280861",
+                        "30001324946",
+                        asin="B0B5WV5CJV",
+                        item_count=2,
+                        invoice_type="GST Invoice",
+                        invoice_date="25-Aug-2026",
+                    )
+                ]
+            ),
+        )
+
+        worksheet = workbook_from_bytes(result.public_workbook_bytes)[PUBLIC_SHEET_NAME]
+
+        for row in (4, 5):
+            self.assertEqual(worksheet.cell(row=row, column=3).value, "GST Invoice")
+            self.assertEqual(worksheet.cell(row=row, column=4).value, "KAIN2026-280861")
+            self.assertEqual(worksheet.cell(row=row, column=5).value, "25-Aug-2026")
+            self.assertEqual(worksheet.cell(row=row, column=6).value, "30001324946")
 
     def test_duplicate_sheet_names_are_unique(self) -> None:
         result = self.process(
@@ -317,7 +503,7 @@ class BulkProcessingTests(unittest.TestCase):
         self.assertEqual(result.successful_invoices, 1)
         self.assertEqual(result.failed_invoices, 1)
         self.assertEqual(workbook.sheetnames, [PUBLIC_SHEET_NAME])
-        self.assertEqual(workbook[PUBLIC_SHEET_NAME]["C4"].value, "INV-OK")
+        self.assertEqual(workbook[PUBLIC_SHEET_NAME]["D4"].value, "INV-OK")
         self.assertNotIn("Invoice Processing Failed", public_text)
         self.assertNotIn("No invoice table rows found", public_text)
 
@@ -329,7 +515,7 @@ class BulkProcessingTests(unittest.TestCase):
 
         workbook = workbook_from_bytes(result.public_workbook_bytes)
         worksheet = workbook[PUBLIC_SHEET_NAME]
-        headers = [worksheet.cell(row=3, column=column).value for column in range(1, 19)]
+        headers = [worksheet.cell(row=3, column=column).value for column in range(1, len(PUBLIC_COLUMN_LABELS) + 1)]
 
         self.assertEqual(result.successful_invoices, 0)
         self.assertEqual(result.failed_invoices, 2)
@@ -344,6 +530,57 @@ class BulkProcessingTests(unittest.TestCase):
         self.assertEqual(result.failed_invoices, 1)
         self.assertEqual(result.outcomes[0].error.error_type, "UploadValidationError")
         self.assertEqual(result.outcomes[0].error.likely_reason, "not a PDF")
+
+    def test_cli_skips_gitkeep_and_other_non_pdfs(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            input_dir = Path(temp_dir) / "input_pdfs"
+            input_dir.mkdir()
+            (input_dir / ".gitkeep").write_text("")
+            (input_dir / "notes.txt").write_text("not a pdf")
+            (input_dir / "invoice.pdf").write_bytes(b"%PDF-1.4\nfake")
+            (input_dir / "CREDIT.PDF").write_bytes(b"%PDF-1.4\nfake")
+
+            pdfs, skipped = list_input_pdfs(input_dir)
+
+        self.assertEqual([path.name for path in pdfs], ["CREDIT.PDF", "invoice.pdf"])
+        self.assertEqual([path.name for path in skipped], [".gitkeep", "notes.txt"])
+
+    def test_cli_run_does_not_send_gitkeep_to_processor(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            input_dir = Path(temp_dir) / "input_pdfs"
+            output_dir = Path(temp_dir) / "output"
+            log_dir = Path(temp_dir) / "logs"
+            input_dir.mkdir()
+            (input_dir / ".gitkeep").write_text("")
+            (input_dir / "invoice.pdf").write_bytes(b"%PDF-1.4\nfake")
+
+            captured_uploads = []
+
+            class CapturingProcessor:
+                def process(self, uploads, *, work_dir):
+                    captured_uploads.extend(uploads)
+                    return BulkInvoiceProcessor(parser=SequenceParser([make_invoice()])).process(
+                        uploads,
+                        work_dir=work_dir,
+                    )
+
+            with patch("invoice_processing.cli.setup_logging"), patch(
+                "invoice_processing.cli.BulkInvoiceProcessor",
+                return_value=CapturingProcessor(),
+            ):
+                exit_code = cli_main(
+                    [
+                        "--input-dir",
+                        str(input_dir),
+                        "--output-dir",
+                        str(output_dir),
+                        "--log-dir",
+                        str(log_dir),
+                    ]
+                )
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual([upload.filename for upload in captured_uploads], ["invoice.pdf"])
 
     def test_empty_pdf_is_per_file_failure(self) -> None:
         result = self.process([make_upload(1, "empty.pdf", b"")], SequenceParser([]))
